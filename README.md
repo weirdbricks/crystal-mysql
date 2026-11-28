@@ -124,3 +124,10 @@ You can tweak this default behaviour and require further validation of certifica
 - `encoding`: The collation & charset (character set) to use during the connection.
             If empty or not defined, it will be set to `utf8_general_ci`.
             The list of available collations is defined in [`MySql::Collations::COLLATIONS_IDS_BY_NAME`](src/mysql/collations.cr)
+
+- `connect_timeout`: Bounds the TCP connect (in seconds, positive integer). On
+            expiry the driver raises `DB::ConnectionRefused` with the underlying
+            `IO::TimeoutError` attached as its `cause`. Mirrors PyMySQL, which
+            applies `connect_timeout` to the connect only - the handshake read
+            runs on `read_timeout` (unset by default), so a server that accepts
+            and never sends its greeting blocks the client either way.
