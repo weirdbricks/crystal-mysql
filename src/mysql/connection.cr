@@ -58,7 +58,8 @@ class MySql::Connection < DB::Connection
     password : String?,
     initial_catalog : String?,
     charset : String,
-    ssl_options : SSLOptions do
+    ssl_options : SSLOptions,
+    connect_timeout : ::Time::Span? = nil do
     def self.from_uri(uri : URI) : Options
       params = uri.query_params
       initial_catalog = params["database"]?
@@ -81,11 +82,23 @@ class MySql::Connection < DB::Connection
 
       charset = params.fetch "encoding", Collations.default_collation
 
+      # Bounds the TCP connect only, not the handshake read: this mirrors
+      # PyMySQL 2.2.8, which passes connect_timeout to socket.create_connection
+      # and then resets the socket timeout to read_timeout (nil by default) for
+      # everything after - so a server that accepts and never sends its greeting
+      # blocks a PyMySQL client too (live-verified against ansible-core 2.21.6,
+      # krikri issue #1961).
+      connect_timeout = params["connect_timeout"]?.try do |raw|
+        seconds = raw.to_i?
+        seconds && seconds > 0 ? seconds.seconds : nil
+      end
+
       Options.new(
         transport: transport,
         username: username, password: password,
         initial_catalog: initial_catalog, charset: charset,
-        ssl_options: SSLOptions.from_params(params)
+        ssl_options: SSLOptions.from_params(params),
+        connect_timeout: connect_timeout
       )
     end
   end
@@ -106,7 +119,15 @@ class MySql::Connection < DB::Connection
         case transport.scheme
         when "tcp"
           hostname = transport.host || raise "Missing host in transport #{transport}"
-          TCPSocket.new(hostname, transport.port)
+          begin
+            TCPSocket.new(hostname, transport.port, connect_timeout: mysql_options.connect_timeout)
+          rescue ex : IO::TimeoutError
+            # The marker lets an embedder tell a connect-timeout refusal from
+            # any other IO failure; crystal-db's ConnectionRefused would
+            # otherwise drop it and the expiry would be indistinguishable
+            # from a socket that never came up at all.
+            raise DB::ConnectionRefused.new("MySQL connection timed out", cause: ex)
+          end
         when "unix"
           UNIXSocket.new(transport.path)
         else

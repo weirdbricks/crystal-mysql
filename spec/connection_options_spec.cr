@@ -137,6 +137,18 @@ describe Connection::Options do
       )
     end
   end
+  describe "connect_timeout" do
+    it "parses ?connect_timeout=N into a Time::Span" do
+      from_uri("mysql://localhost:1234?connect_timeout=30").connect_timeout.should eq(30.seconds)
+    end
+
+    it "is nil by default and for invalid or non-positive values" do
+      from_uri("mysql://localhost").connect_timeout.should be_nil
+      from_uri("mysql://localhost?connect_timeout=abc").connect_timeout.should be_nil
+      from_uri("mysql://localhost?connect_timeout=0").connect_timeout.should be_nil
+      from_uri("mysql://localhost?connect_timeout=-5").connect_timeout.should be_nil
+    end
+  end
 end
 
 describe Connection::SSLOptions do
