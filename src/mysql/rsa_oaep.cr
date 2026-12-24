@@ -31,8 +31,24 @@ module MySql
       k = (modulus.bit_length + 7) // 8
       em = oaep_encode(plaintext, k)
 
-      encrypted = BigInt.new(chars_hex(em), 16)** exponent % modulus
+      encrypted = pow_mod(BigInt.new(chars_hex(em), 16), exponent, modulus)
       chars_hex_bytes(encrypted.to_s(16).rjust(k * 2, '0'))
+    end
+
+    # Modular exponentiation by squaring. `base ** exponent % modulus` would
+    # first build the full unreduced power (for the usual e = 65537 that is a
+    # ~134-million-bit integer for a 2048-bit key), which never completes in
+    # the pure-Crystal BigInt engine Crystal uses by default on 64-bit.
+    private def pow_mod(base : BigInt, exponent : BigInt, modulus : BigInt) : BigInt
+      result = BigInt.new(1)
+      base %= modulus
+      e = exponent
+      while e > 0
+        result = (result * base) % modulus if e.odd?
+        e >>= 1
+        base = (base * base) % modulus if e > 0
+      end
+      result
     end
 
     private def oaep_encode(message : Bytes, k : Int32) : Bytes
@@ -149,9 +165,9 @@ module MySql
     private def pem_body(pem : Bytes | String) : Bytes
       text = pem.is_a?(String) ? pem : String.new(pem, invalid: :skip)
       encoded = text.lines
-                        .reject { |line| line.starts_with?("-----") }
-                        .join
-                        .gsub(/[^A-Za-z0-9+\/=]/, "")
+        .reject { |line| line.starts_with?("-----") }
+        .join
+        .gsub(/[^A-Za-z0-9+\/=]/, "")
       raise Error.new("public key is not PEM") if encoded.empty?
       Base64.decode(encoded)
     end
