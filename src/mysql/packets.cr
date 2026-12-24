@@ -8,6 +8,7 @@ module MySql::Protocol
   struct HandshakeV10
     getter auth_plugin_data : Bytes
     getter charset : UInt8
+    getter version : String
 
     # The server's declared default auth plugin (e.g.
     # "mysql_native_password", "caching_sha2_password") - only present
@@ -19,7 +20,7 @@ module MySql::Protocol
     # account by default, which uses caching_sha2_password).
     getter auth_plugin_name : String?
 
-    def initialize(@auth_plugin_data, @charset, @auth_plugin_name = nil)
+    def initialize(@auth_plugin_data, @charset, @version, @auth_plugin_name = nil)
     end
 
     def self.read(packet : MySql::ReadPacket)
@@ -45,7 +46,7 @@ module MySql::Protocol
 
       auth_plugin_name = packet.read_string if (capabilities & CLIENT_PLUGIN_AUTH) != 0
 
-      HandshakeV10.new(auth_data, charset, auth_plugin_name)
+      HandshakeV10.new(auth_data, charset, version, auth_plugin_name)
     end
   end
 
